@@ -1,7 +1,6 @@
 package zenlogger
 
 import (
-	"bufio"
 	"fmt"
 	"io/fs"
 	"os"
@@ -132,33 +131,10 @@ func (zenlog *DefaultZenlogger) write(Type string, msgStr string, fields ...ZenF
 
 	logStr, _ = jsonMarshal(newlog, zenlog.config.BeautifyJson)
 
-	if zenlog.config.Output.Path == "" {
-		fmt.Print(string(logStr))
+	if zenlog.config.Async.Enabled {
+		enqueue(logStr, zenlog.config.Output, zenlog.config.Async.BufferSize)
 	} else {
-		fileName := fmt.Sprintf("%s.log", time.Now().Format(zenlog.config.Output.Format))
-		filePath := filepath.Join(zenlog.config.Output.Path, fileName)
-		err := os.MkdirAll(zenlog.config.Output.Path, os.ModePerm)
-		if err != nil {
-			fmt.Println(err.Error())
-		}
-
-		file, err := os.OpenFile(filePath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
-		defer file.Close()
-		if err != nil {
-			fmt.Println(err.Error())
-		}
-
-		datawriter := bufio.NewWriter(file)
-		defer datawriter.Flush()
-		_, err = datawriter.Write(logStr)
-		if err != nil {
-			fmt.Println(err.Error())
-		}
-		_, err = datawriter.WriteString("\n")
-		if err != nil {
-			fmt.Println(err.Error())
-		}
-
+		emit(logStr, zenlog.config.Output)
 	}
 
 	log = string(logStr)

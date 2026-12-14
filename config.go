@@ -61,6 +61,7 @@ type Config struct {
 	Production   bool
 	Level        LogLevel
 	Output       Output
+	Async        AsyncConfig
 	Sensitive    SensitiveFieldConfig
 }
 
@@ -96,6 +97,9 @@ func (zenlog *DefaultZenlogger) SetConfig(newConfig Config) {
 	zenlog.config.Output.Path = newConfig.Output.Path
 	zenlog.config.Output.Format = newConfig.Output.Format
 	zenlog.config.Output.BufferSize = newConfig.Output.BufferSize
+
+	// config async writing
+	zenlog.config.Async = newConfig.Async
 
 	// config sensitive field protection
 	zenlog.ConfSensitive(newConfig.Sensitive)

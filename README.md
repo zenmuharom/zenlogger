@@ -353,6 +353,35 @@ Example output:
 }
 ```
 
+When `Sensitive.Enabled` is `true`, the rules are also applied to nested keys:
+map values, struct fields, parsed JSON string bodies and HTTP headers are
+walked recursively, so a `password` inside a logged request body or a
+`Signature` header is masked too. Keys inside raw XML strings are not reached.
+
+### Asynchronous Writing
+
+By default every log call prints to the screen or appends to the log file
+before it returns. With `Async.Enabled` the line is still built, masked and
+marshalled synchronously (so the returned string and the `caller` field stay
+correct), but the actual write is handed to a single background goroutine:
+
+```
+logger.SetConfig(zenlogger.Config{
+	Async: zenlogger.AsyncConfig{
+		Enabled:    true,
+		BufferSize: 1024, // queued lines before callers block; default 1024
+	},
+})
+```
+
+Lines are queued on a buffered channel and written in order. When the queue is
+full the caller blocks until the writer catches up — nothing is dropped.
+Before the process exits, call:
+
+```
+zenlogger.Flush() // blocks until every queued line is written
+```
+
 You can set or try it in the link below here:
 :point_right: [GO Play](https://goplay.tools/snippet/i9cDLZ8yVHf "GO Play"). :point_left:
 <br><br>

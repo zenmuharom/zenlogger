@@ -112,12 +112,16 @@ func (zenlog *DefaultZenlogger) unmarshalInterface(value interface{}) (realVal i
 
 	switch v.Kind() {
 	case reflect.String:
-		if json.Valid([]byte(value.(string))) {
-			json.Unmarshal([]byte(value.(string)), &value)
-		} else if isValidXML(value.(string)) {
-			value = fmt.Sprintf("%s", value)
+		// v.String(), not value.(string): named string types (e.g. MaskType
+		// in a logged ZenField) have Kind String but fail the type assertion
+		str := v.String()
+		if json.Valid([]byte(str)) {
+			value = nil
+			json.Unmarshal([]byte(str), &value)
+		} else if isValidXML(str) {
+			value = str
 		} else {
-			value = replacer.Replace(fmt.Sprintf("%v", v.String()))
+			value = replacer.Replace(str)
 		}
 		realVal = value
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
@@ -264,6 +268,39 @@ func (zenlog *DefaultZenlogger) parse(fields ...ZenField) map[string]interface{}
 	return parsed
 }
 
+// maskNestedValue walks an already-parsed value (maps from JSON bodies,
+// headers, structs; slices of those) and masks every entry whose key matches
+// a sensitive rule, however deep it sits. It returns a copy, never mutating
+// the input, because unmarshalSliceAndArray can pass caller-owned maps
+// through unchanged.
+func (zenlog *DefaultZenlogger) maskNestedValue(value interface{}) interface{} {
+	switch v := value.(type) {
+	case map[string]interface{}:
+		masked := make(map[string]interface{}, len(v))
+		for key, val := range v {
+			if rule, ok := zenlog.resolveSensitiveRule(key); ok {
+				strValue := fmt.Sprintf("%v", val)
+				if strValue == "<nil>" {
+					masked[key] = val
+				} else {
+					masked[key] = protectString(strValue, rule.Type, rule.MaskCount)
+				}
+			} else {
+				masked[key] = zenlog.maskNestedValue(val)
+			}
+		}
+		return masked
+	case []interface{}:
+		masked := make([]interface{}, len(v))
+		for i, val := range v {
+			masked[i] = zenlog.maskNestedValue(val)
+		}
+		return masked
+	default:
+		return value
+	}
+}
+
 func (zenlog *DefaultZenlogger) applyFieldMask(value interface{}, field ZenField) interface{} {
 	fieldType := field.Type
 	maskCount := field.MaskCount
@@ -279,6 +316,11 @@ func (zenlog *DefaultZenlogger) applyFieldMask(value interface{}, field ZenField
 	}
 
 	if fieldType == "" {
+		// no rule on the field itself: walk into parsed bodies, headers and
+		// structs so nested sensitive keys are still masked
+		if zenlog.config.Sensitive.Enabled {
+			return zenlog.maskNestedValue(value)
+		}
 		return value
 	}
 
